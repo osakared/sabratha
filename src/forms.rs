@@ -73,16 +73,17 @@ pub struct Form {
     pub title: String,
 }
 
-impl Form {
+impl Model for Form {
+    const TABLE: &'static str = "forms";
+    const COLUMNS: &'static str = "id, title";
+
     fn from_row(row: &Row<'_>) -> Result<Self> {
         Ok(Self {
             id: row.get(0)?,
-            title: row.get(1)?                
+            title: row.get(1)?,
         })
     }
-}
 
-impl Model for Form {
     fn setup(connection: &Connection) -> Result<()> {
         connection.execute(
             "CREATE TABLE forms (
@@ -94,28 +95,19 @@ impl Model for Form {
     }
 
     fn insert(&self, connection: &Connection) -> Result<Self> {
-        connection.execute("INSERT INTO forms (id, title) VALUES (?1, ?2)",
-            (Uuid::new_v4().as_bytes(), &self.title))?;
-        let rowid = connection.last_insert_rowid();
-        let mut statement = connection.prepare("SELECT id, title from forms where rowid = ?1")?;
-        statement.query_one([rowid], |row| Self::from_row(row))
+        connection.query_row(
+            "INSERT INTO forms (id, title) VALUES (?1, ?2) RETURNING id, title",
+            (Uuid::new_v4(), &self.title),
+            Self::from_row,
+        )
     }
 
     fn update(&self, input: &Self, connection: &Connection) -> Result<Self> {
-        connection.execute("UPDATE forms SET title = ?1 WHERE id = ?2",
-            (&input.title, &self.id))?;
-        Self::find(&self.id, connection)
-    }
-
-    fn select(connection: &Connection) -> Result<Vec<Self>> {
-        let mut statement = connection.prepare("SELECT id, title from forms")?;
-        let iter = statement.query_map([], |row| Self::from_row(row))?;
-        iter.collect()
-    }
-
-    fn find(id: &Uuid, connection: &Connection) -> Result<Self> {
-        let mut statement = connection.prepare("SELECT id, title from forms where id = ?1")?;
-        statement.query_one([id], |row| Self::from_row(row))
+        connection.query_row(
+            "UPDATE forms SET title = ?1 WHERE id = ?2 RETURNING id, title",
+            (&input.title, &self.id),
+            Self::from_row,
+        )
     }
 }
 
