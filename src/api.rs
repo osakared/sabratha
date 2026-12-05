@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
 use crate::db::Db;
-use crate::forms::Form;
+use crate::forms::{Form, FormField};
 use crate::model::Model;
 
 pub struct Api {
@@ -60,5 +60,13 @@ impl Api {
         let form = Form::find(&uuid, &db.connection).map_err(Self::err_to_status)?;
         form.update(&input.0, &db.connection).map_err(Self::err_to_status)?;
         Ok(Json(form))
+    }
+
+    #[oai(path = "/forms/:id/fields", method = "get")]
+    async fn get_form_fields(&self, id: Path<String>) -> Result<Json<Vec<FormField>>> {
+        let db = self.db.lock().map_err(Self::err_to_status)?;
+        let form_id = Uuid::try_parse(&id.0).map_err(Self::err_to_status)?;
+        let form_fields = FormField::select_for_parent(form_id, &db.connection).map_err(Self::err_to_status)?;
+        Ok(Json(form_fields))
     }
 }

@@ -14,7 +14,7 @@ async fn main() -> Result<(), std::io::Error> {
 
     let db = Arc::new(Mutex::new(Db::new()));
     let api_service =
-        OpenApiService::new(Api::new(db), "Hello World", "1.0").server(local_address);
+        OpenApiService::new(Api::new(db), "Sabratha", "1.0").server(local_address);
     let ui = api_service.swagger_ui();
     let app = Route::new().nest("/", api_service).nest("/docs", ui);
 

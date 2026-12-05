@@ -1,6 +1,6 @@
 use rusqlite::{Connection};
 
-use crate::forms::Form;
+use crate::forms::{Form, FormField};
 use crate::model::Model;
 
 pub struct Db {
@@ -12,6 +12,7 @@ impl Db {
         // Should abort because we need a db to do anything!
         let connection = Connection::open_in_memory().expect("Failed to open database somehow!");
         Form::setup(&connection).expect("Failed to create Form table");
+        FormField::setup(&connection).expect("Failed to create FormField table");
 
         Self { connection }
     }

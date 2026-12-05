@@ -1,69 +1,98 @@
-use poem::connect;
 use poem_openapi::{Object};
-use rusqlite::{Connection, Result, Row};
+use rusqlite::{Connection, Result, Row, Error};
+use serde::{Deserialize, Serialize};
+use serde_json::{to_string, from_str};
 use uuid::Uuid;
 
 use crate::model::Model;
 
-// /// Represents the type of a `FormField` which determines the underlying data type in saved `FormResponse`s
-// #[derive(serde::Serialize, serde::Deserialize, Copy, Clone, Eq, PartialEq, Debug)]
-// pub enum FormFieldType {
-//     Text,
-//     Number,
-//     CheckboxBoolean,
-//     CheckboxMultiple,
-//     Radio,
-//     Select,
-//     Signature,
-//     ImageFile,
-// }
+/// Represents the type of a `FormField` which determines the underlying data type in saved `FormResponse`s
+#[derive(Clone, Deserialize, Serialize)]
+pub enum FormFieldType {
+    Text,
+    Number,
+    CheckboxBoolean,
+    CheckboxMultiple,
+    Radio,
+    Select,
+    Signature,
+    ImageFile,
+}
 
-// impl Default for FormFieldType {
-//     fn default() -> Self {
-//         Self::Text
-//     }
-// }
+/// More free-form data for `FormField`
+#[derive(Clone, Serialize, Deserialize)]
+pub struct FormFieldData {
+    pub label: String,
+    pub help: String,
+    pub input_type: FormFieldType,
+    pub option_values: Vec<String>,
+}
 
-// /// Row backing a form field
-// #[derive(Clone, serde::Serialize)]
-// pub struct FormField {
-//     pub id: Uuid,
-//     pub form_id: String,
-//     pub label: String,
-//     pub help: String,
-//     pub input_type: FormFieldType,
-//     pub option_values: Vec<String>,
-// }
+/// A single field on a form
+#[derive(Clone, Object)]
+pub struct FormField {
+    pub id: Uuid,
+    pub form_id: String,
+    pub data: String,    
+}
 
-// impl Default for FormField {
-//     fn default() -> Self {
-//         Self {
-//             id: Uuid::new_v4(),
-//             form_id: String::default(),
-//             label: String::default(),
-//             help: String::default(),
-//             input_type: FormFieldType::default(),
-//             option_values: vec![],
-//         }
-//     }
-// }
+impl FormField {
+    pub fn get_data(&self) -> Result<FormFieldData> {
+        let data = from_str(&self.data).map_err(|_| { Error::Empty })?;
+        Ok(data)
+    }
 
-// impl FormField {
-//     /// Creates a `FormField` with given parent form, inserts into db and returns result or error
-//     pub fn create(form_id: &String) -> Result<Self, turbosql::Error> {
-//         let mut row = Self::default();
-//         row.form_id = form_id.clone();
-//         match row.insert() {
-//             Ok(id) => select!(FormField "WHERE rowid = " id),
-//             Err(e) => Err(e),
-//         }
-//     }
+    pub fn set_data(&mut self, data: FormFieldData) -> Result<()> {
+        self.data = to_string(&data).map_err(|_| { Error::Empty })?;
+        Ok(())
+    }
 
-//     /// Tries to find a single `FormField` with given id
-//     pub fn find(id: &String) -> Result<Self, turbosql::Error> {
-//         select!(FormField "WHERE id = " id)
-//     }
-// }
+    pub fn select_for_parent(form_id: Uuid, connection: &Connection) -> Result<Vec<Self>> {
+        let sql = format!("SELECT {} FROM {} where form_id = ?1", Self::COLUMNS, Self::TABLE);
+        let mut statement = connection.prepare_cached(&sql)?;
+        statement.query_map([form_id], Self::from_row)?.collect()
+    }
+}
+
+impl Model for FormField {
+    const TABLE: &'static str = "form_fields";
+    const COLUMNS: &'static str = "id, form_id, data";
+
+    fn from_row(row: &Row<'_>) -> Result<Self> {
+        Ok(Self {
+            id: row.get(0)?,
+            form_id: row.get(1)?,
+            data: row.get(2)?,
+        })
+    }
+
+    fn setup(connection: &Connection) -> Result<()> {
+        connection.execute(
+            "CREATE TABLE form_fields (
+                id   BLOB PRIMARY KEY,
+                form_id BLOB NOT NULL,
+                data STRING
+            )",(),
+        )?;
+        Ok(())
+    }
+
+    fn insert(&self, connection: &Connection) -> Result<Self> {
+        connection.query_row(
+            "INSERT INTO form_fields (id, form_id, data) VALUES (?1, ?2, ?3) RETURNING id, form_id, data",
+            (Uuid::new_v4(), &self.form_id, &self.data),
+            Self::from_row,
+        )
+    }
+
+    fn update(&self, input: &Self, connection: &Connection) -> Result<Self> {
+        connection.query_row(
+            "UPDATE form_fields SET data = ?1 WHERE id = ?2 RETURNING id, form_id, data",
+            (&input.data, &self.id),
+            Self::from_row,
+        )
+    }
+}
 
 /// Row backing a form (SQLite storage only)
 #[derive(Clone, Object)]

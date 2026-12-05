@@ -1,5 +1,4 @@
 use rusqlite::{Connection, Result, Row};
-use serde_rusqlite::to_params_named;
 use uuid::Uuid;
 
 /// Represents a table in the db
