@@ -1,26 +1,24 @@
-use std::error::Error;
+use poem::{listener::TcpListener, Route};
+use poem_openapi::{OpenApiService};
+use std::sync::{Arc, Mutex};
 
-use async_graphql::http::GraphiQLSource;
-use async_graphql_poem::*;
-use poem::{listener::TcpListener, web::Html, *};
-
-use sabratha::schema::Root;
-
-#[handler]
-async fn graphiql() -> impl IntoResponse {
-    Html(GraphiQLSource::build().finish())
-}
+use sabratha::api::Api;
+use sabratha::db::Db;
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn Error>> {
-    // create the schema
-    let app = Root::new();
-
+async fn main() -> Result<(), std::io::Error> {
     // start the http server
-    let app = Route::new().at("/", get(graphiql).post(GraphQL::new(app.schema)));
-    println!("GraphiQL: http://localhost:8000");
-    Server::new(TcpListener::bind("0.0.0.0:8000"))
+    let port = 8000;
+    let local_address = format!("http://localhost:{port}");
+    println!("Sabratha: {local_address}");
+
+    let db = Arc::new(Mutex::new(Db::new()));
+    let api_service =
+        OpenApiService::new(Api::new(db), "Hello World", "1.0").server(local_address);
+    let ui = api_service.swagger_ui();
+    let app = Route::new().nest("/", api_service).nest("/docs", ui);
+
+    poem::Server::new(TcpListener::bind(format!("0.0.0.0:{port}")))
         .run(app)
-        .await?;
-    Ok(())
+        .await
 }

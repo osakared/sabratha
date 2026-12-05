@@ -1,11 +1,10 @@
 use std::sync::Arc;
 
-use async_graphql::{Enum, Object};
 use futures_util::lock::Mutex;
 use slab::Slab;
 use uuid::Uuid;
 
-#[derive(PartialEq, Debug, Clone, Copy, Enum, Eq)]
+#[derive(PartialEq, Debug, Clone, Copy, Eq)]
 pub enum ConnectionStatus {
     Disconnected,
     Connected,
@@ -25,17 +24,6 @@ impl Connection {
             status: ConnectionStatus::Disconnected,
             id: Uuid::new_v4(),
         }
-    }
-}
-
-#[Object]
-impl Connection {
-    async fn status(&self) -> &ConnectionStatus {
-        &self.status
-    }
-
-    async fn id(&self) -> String {
-        self.id.to_string()
     }
 }
 
