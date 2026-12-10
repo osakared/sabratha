@@ -1,4 +1,4 @@
-use rusqlite::{Connection};
+use rusqlite::Connection;
 
 use crate::forms::{Form, FormField};
 use crate::model::Model;
