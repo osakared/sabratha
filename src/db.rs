@@ -16,4 +16,10 @@ impl Db {
 
         Self { connection }
     }
+
+    /// For testing and stubbing
+    pub fn in_memory() -> Self {
+        // Obviously, change this once new() defaults to a local file
+        Self::new()
+    }
 }

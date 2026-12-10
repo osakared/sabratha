@@ -94,7 +94,7 @@ impl Model for FormField {
     }
 }
 
-/// Row backing a form (SQLite storage only)
+/// Row backing a form
 #[derive(Clone, Object)]
 pub struct Form {
     #[oai(read_only)]
