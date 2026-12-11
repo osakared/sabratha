@@ -1,13 +1,13 @@
-use poem_openapi::{Object};
-use rusqlite::{Connection, Result, Row, Error};
+// use poem::Error;
+use poem_openapi::{Enum, Object};
+use rusqlite::{Connection, Error, Result, Row, types::{FromSql, ToSql, Assign}};
 use serde::{Deserialize, Serialize};
-use serde_json::{to_string, from_str};
 use uuid::Uuid;
 
 use crate::model::Model;
 
 /// Represents the type of a `FormField` which determines the underlying data type in saved `FormResponse`s
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Enum, Deserialize, Serialize)]
 pub enum FormFieldType {
     Text,
     Number,
@@ -20,7 +20,9 @@ pub enum FormFieldType {
 }
 
 /// More free-form data for `FormField`
-#[derive(Clone, Serialize, Deserialize)]
+/// We will need to facilitate migrations between versions of this
+/// if we keep it free-form
+#[derive(Clone, Object, Deserialize, Serialize)]
 pub struct FormFieldData {
     pub label: String,
     pub help: String,
@@ -28,25 +30,34 @@ pub struct FormFieldData {
     pub option_values: Vec<String>,
 }
 
+impl FromSql for FormFieldData {
+    fn column_result(value: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
+        let res:  Self = serde_json::from_str(value.as_str()?).map_err(|_| {
+            rusqlite::types::FromSqlError::InvalidType
+        })?;
+        Ok(res)
+    }
+}
+
+impl ToSql for FormFieldData {
+    fn to_sql(&self, a: Assign<'_>) -> Result<()> {
+        let res = serde_json::to_string(&self).map_err(|e| {
+            Error::ToSqlConversionFailure(e.to_string().into())
+        })?;
+        a.assign_transient_text(res)
+    }
+}
+
 /// A single field on a form
 #[derive(Clone, Object)]
 pub struct FormField {
     pub id: Uuid,
     pub form_id: String,
-    pub data: String,    
+    pub sort_order: i32,
+    pub data: FormFieldData,
 }
 
 impl FormField {
-    pub fn get_data(&self) -> Result<FormFieldData> {
-        let data = from_str(&self.data).map_err(|_| { Error::Empty })?;
-        Ok(data)
-    }
-
-    pub fn set_data(&mut self, data: FormFieldData) -> Result<()> {
-        self.data = to_string(&data).map_err(|_| { Error::Empty })?;
-        Ok(())
-    }
-
     pub fn select_for_parent(form_id: Uuid, connection: &Connection) -> Result<Vec<Self>> {
         let sql = format!("SELECT {} FROM {} where form_id = ?1", Self::COLUMNS, Self::TABLE);
         let mut statement = connection.prepare_cached(&sql)?;
@@ -56,13 +67,14 @@ impl FormField {
 
 impl Model for FormField {
     const TABLE: &'static str = "form_fields";
-    const COLUMNS: &'static str = "id, form_id, data";
+    const COLUMNS: &'static str = "id, form_id, sort_order, data";
 
     fn from_row(row: &Row<'_>) -> Result<Self> {
         Ok(Self {
             id: row.get(0)?,
             form_id: row.get(1)?,
-            data: row.get(2)?,
+            sort_order: row.get(2)?,
+            data: row.get(3)?,
         })
     }
 
@@ -71,6 +83,7 @@ impl Model for FormField {
             "CREATE TABLE form_fields (
                 id   BLOB PRIMARY KEY,
                 form_id BLOB NOT NULL,
+                sort_order INTEGER NOT NULL,
                 data STRING
             )",(),
         )?;
