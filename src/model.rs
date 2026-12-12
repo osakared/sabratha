@@ -1,6 +1,18 @@
 use rusqlite::{Connection, Result, Row};
 use uuid::Uuid;
 
+fn find<T: Model + ?Sized>(id: &Uuid, connection: &Connection) -> Result<T> {
+    let sql = format!("SELECT {} FROM {} WHERE id = ?1", T::COLUMNS, T::TABLE);
+    connection.prepare_cached(&sql)?.query_one([id], T::from_row)
+}
+
+pub fn remove<T: Model + ?Sized>(id: &Uuid, connection: &Connection) -> Result<()> {
+    let sql = format!("DELETE from {} WHERE id = ?1", T::TABLE);
+    let affected = connection.prepare_cached(&sql)?.execute([id])?;
+    if affected == 0 { return Err(rusqlite::Error::QueryReturnedNoRows); }
+    Ok(())
+}
+
 /// Represents a table in the db
 pub trait Model : Sized {
     // These should be replaced with some sort of macro
@@ -20,7 +32,10 @@ pub trait Model : Sized {
     }
 
     fn find(id: &Uuid, connection: &Connection) -> Result<Self> {
-        let sql = format!("SELECT {} FROM {} WHERE id = ?1", Self::COLUMNS, Self::TABLE);
-        connection.prepare_cached(&sql)?.query_one([id], Self::from_row)
+        find(id, connection)
+    }
+
+    fn remove(id: &Uuid, connection: &Connection) -> Result<()> {
+        remove::<Self>(id, connection)
     }
 }

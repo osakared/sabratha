@@ -20,11 +20,8 @@ impl Api {
 #[OpenApi]
 impl Api {
     #[oai(path = "/", method = "get")]
-    async fn index(&self, name: Query<Option<String>>) -> PlainText<String> {
-        match name.0 {
-            Some(name) => PlainText(format!("OK, {}!", name)),
-            None => PlainText("hello!".to_string()),
-        }
+    async fn index(&self) -> Response<()> {
+        Ok(())
     }
 
     #[oai(path = "/forms", method = "get")]
@@ -41,7 +38,7 @@ impl Api {
         Ok(Json(form))
     }
 
-    #[oai(path = "/forms/:id", method = "get")]
+    #[oai(path = "/form/:id", method = "get")]
     async fn get_form(&self, id: Path<String>) -> Response<Json<Form>> {
         let db = self.db.lock()?;
         let uuid = Uuid::try_parse(&id.0)?;
@@ -49,20 +46,62 @@ impl Api {
         Ok(Json(form))
     }
 
-    #[oai(path = "/forms/:id", method = "put")]
+    #[oai(path = "/form/:id", method = "delete")]
+    async fn delete_form(&self, id: Path<String>) -> Response<()> {
+        let db = self.db.lock()?;
+        let form_id = Uuid::try_parse(&id.0)?;
+        Form::remove(&form_id, &db.connection)?;
+        Ok(())
+    }
+
+    #[oai(path = "/form/:id", method = "put")]
     async fn update_form(&self, id: Path<String>, input: Json<Form>) -> Response<Json<Form>> {
         let db = self.db.lock()?;
         let uuid = Uuid::try_parse(&id.0)?;
         let form = Form::find(&uuid, &db.connection)?;
-        form.update(&input.0, &db.connection)?;
+        let form = form.update(&input.0, &db.connection)?;
         Ok(Json(form))
     }
 
-    #[oai(path = "/forms/:id/fields", method = "get")]
-    async fn get_form_fields(&self, id: Path<String>) -> Response<Json<Vec<FormField>>> {
+    #[oai(path = "/form/:id/fields", method = "get")]
+    async fn form_fields(&self, id: Path<String>) -> Response<Json<Vec<FormField>>> {
         let db = self.db.lock()?;
         let form_id = Uuid::try_parse(&id.0)?;
         let form_fields = FormField::select_for_parent(form_id, &db.connection)?;
         Ok(Json(form_fields))
+    }
+
+    #[oai(path = "/form/:id/fields", method = "post")]
+    async fn create_form_field(&self, id: Path<String>, input: Json<FormField>) -> Response<Json<FormField>> {
+        let db = self.db.lock()?;
+        let form_id = Uuid::try_parse(&id.0)?;
+        let form = Form::find(&form_id, &db.connection)?;
+        let form_field = form.insert_form_field(&input.0, &db.connection)?;
+        Ok(Json(form_field))
+    }
+
+    #[oai(path = "/form/:id/field/:field_id", method = "get")]
+    async fn get_form_field(&self, _id: Path<String>, field_id: Path<String>) -> Response<Json<FormField>> {
+        let db = self.db.lock()?;
+        let form_field_id = Uuid::try_parse(&field_id.0)?;
+        let form_field = FormField::find(&form_field_id, &db.connection)?;
+        Ok(Json(form_field))
+    }
+
+    #[oai(path = "/form/:id/field/:field_id", method = "delete")]
+    async fn delete_form_field(&self, _id: Path<String>, field_id: Path<String>) -> Response<()> {
+        let db = self.db.lock()?;
+        let form_field_id = Uuid::try_parse(&field_id.0)?;
+        FormField::remove(&form_field_id, &db.connection)?;
+        Ok(())
+    }
+
+    #[oai(path = "/form/:id/field/:field_id", method = "put")]
+    async fn update_form_field(&self, _id: Path<String>, field_id: Path<String>, input: Json<FormField>) -> Response<Json<FormField>> {
+        let db = self.db.lock()?;
+        let form_field_id = Uuid::try_parse(&field_id.0)?;
+        let form_field = FormField::find(&form_field_id, &db.connection)?;
+        let form_field = form_field.update(&input.0, &db.connection)?;
+        Ok(Json(form_field))
     }
 }

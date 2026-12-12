@@ -11,12 +11,16 @@ use crate::model::Model;
 pub enum FormFieldType {
     Text,
     Number,
+    Email,
     CheckboxBoolean,
     CheckboxMultiple,
     Radio,
     Select,
+    /// Image data that represents a signature
     Signature,
     ImageFile,
+    /// This requires a value supplied in the custom report
+    Formula,
 }
 
 /// More free-form data for `FormField`
@@ -51,15 +55,17 @@ impl ToSql for FormFieldData {
 /// A single field on a form
 #[derive(Clone, Object)]
 pub struct FormField {
+    #[oai(read_only)]
     pub id: Uuid,
-    pub form_id: String,
+    #[oai(read_only)]
+    pub form_id: Uuid,
     pub sort_order: i32,
     pub data: FormFieldData,
 }
 
 impl FormField {
     pub fn select_for_parent(form_id: Uuid, connection: &Connection) -> Result<Vec<Self>> {
-        let sql = format!("SELECT {} FROM {} where form_id = ?1", Self::COLUMNS, Self::TABLE);
+        let sql = format!("SELECT {} FROM {} WHERE form_id = ?1", Self::COLUMNS, Self::TABLE);
         let mut statement = connection.prepare_cached(&sql)?;
         statement.query_map([form_id], Self::from_row)?.collect()
     }
@@ -105,6 +111,13 @@ impl Model for FormField {
             Self::from_row,
         )
     }
+
+    fn remove(id: &Uuid, connection: &Connection) -> Result<()> {
+        let sql = format!("DELETE from {} WHERE form_id = ?1", FormField::TABLE);
+        connection.prepare_cached(&sql)?.execute([id])?;
+        crate::model::remove::<Self>(&id, &connection)?;
+        Ok(())
+    }
 }
 
 /// Row backing a form
@@ -113,6 +126,16 @@ pub struct Form {
     #[oai(read_only)]
     pub id: Uuid,
     pub title: String,
+}
+
+impl Form {
+    pub fn insert_form_field(&self, form_field: &FormField, connection: &Connection) -> Result<FormField> {
+        let child_form_field = FormField {
+            form_id: self.id,
+            ..form_field.clone()
+        };
+        child_form_field.insert(&connection)
+    }
 }
 
 impl Model for Form {
@@ -153,58 +176,94 @@ impl Model for Form {
     }
 }
 
-// #[cfg(test)]
-// mod tests {
-//     use super::{FormField, FormFieldType, Form};
+#[cfg(test)]
+mod tests {
+    use super::Form;
+    use crate::db::Db;
+    use crate::model::Model;
+    use uuid::Uuid;
 
-//     #[test]
-//     fn create_form() {
-//         let form = Form::create().unwrap();
-//         assert!(!form.id.is_empty());
-//         assert_eq!(form.title, "");
-//     }
+    fn new_form() -> Form {
+        Form {
+            title: "Test Form".to_owned(),
+            id: Uuid::new_v4()
+        }
+    }
 
-//     #[test]
-//     fn find_form() {
-//         let form = Form::create().unwrap();
-//         let found = Form::find(&form.id).unwrap();
-//         assert_eq!(found.id, form.id);
-//     }
+    #[test]
+    fn create_form() {
+        let db = Db::in_memory();
+        let form = Form {
+            title: "Test Form".to_owned(),
+            id: Uuid::nil()
+        };
+        assert!(form.id.is_nil());
+        let form = form.insert(&db.connection).unwrap();
+        assert!(!form.id.is_nil());
+        assert_eq!(form.title, "Test Form");
+    }
 
-//     #[test]
-//     fn query_forms() {
-//         let before = Form::query().len();
-//         Form::create().unwrap();
-//         Form::create().unwrap();
-//         let after = Form::query().len();
-//         assert_eq!(after - before, 2);
-//     }
+    #[test]
+    fn find_form() {
+        let db = Db::in_memory();
+        let form = new_form();
+        let form = form.insert(&db.connection).unwrap();
+        let found = Form::find(&form.id, &db.connection).unwrap();
+        assert_eq!(found.id, form.id);
+        let res = Form::find(&Uuid::new_v4(), &db.connection);
+        assert!(res.is_err());
+    }
 
-//     #[test]
-//     fn create_form_field() {
-//         let form = Form::create().unwrap();
-//         let field = FormField::create(&form.id).unwrap();
-//         assert!(!field.id.is_empty());
-//         assert_eq!(field.form_id, form.id);
-//         assert_eq!(field.input_type, FormFieldType::Text);
-//     }
+    #[test]
+    fn query_forms() {
+        let db = Db::in_memory();
+        let before = Form::select(&db.connection).unwrap().len();
+        for _ in 0..2 {
+            let form = new_form();
+            form.insert(&db.connection).expect("didn't successfully save");
+        }
+        let after = Form::select(&db.connection).unwrap().len();
+        assert_eq!(after - before, 2);
+    }
 
-//     #[test]
-//     fn find_form_field() {
-//         let form = Form::create().unwrap();
-//         let field = FormField::create(&form.id).unwrap();
-//         let found = FormField::find(&field.id).unwrap();
-//         assert_eq!(found.id, field.id);
-//         assert_eq!(found.form_id, form.id);
-//     }
+    #[test]
+    fn delete_form() {
+        let db = Db::in_memory();
+        let form = new_form();
+        let form = form.insert(&db.connection).expect("Failed to insert");
+        Form::remove(&form.id, &db.connection).expect("Couldn't remove");
+        let after = Form::select(&db.connection).unwrap().len();
+        assert_eq!(after, 0);
+        // Ensure double-delete fails
+        let res = Form::remove(&form.id, &db.connection);
+        assert_eq!(res, Err(rusqlite::Error::QueryReturnedNoRows));
+    }
 
-//     #[test]
-//     fn form_has_fields() {
-//         let form = Form::create().unwrap();
-//         assert_eq!(form.form_fields().len(), 0);
+    // #[test]
+    // fn create_form_field() {
+    //     let form = Form::create().unwrap();
+    //     let field = FormField::create(&form.id).unwrap();
+    //     assert!(!field.id.is_empty());
+    //     assert_eq!(field.form_id, form.id);
+    //     assert_eq!(field.input_type, FormFieldType::Text);
+    // }
 
-//         FormField::create(&form.id).unwrap();
-//         FormField::create(&form.id).unwrap();
-//         assert_eq!(form.form_fields().len(), 2);
-//     }
-// }
+    // #[test]
+    // fn find_form_field() {
+    //     let form = Form::create().unwrap();
+    //     let field = FormField::create(&form.id).unwrap();
+    //     let found = FormField::find(&field.id).unwrap();
+    //     assert_eq!(found.id, field.id);
+    //     assert_eq!(found.form_id, form.id);
+    // }
+
+    // #[test]
+    // fn form_has_fields() {
+    //     let form = Form::create().unwrap();
+    //     assert_eq!(form.form_fields().len(), 0);
+
+    //     FormField::create(&form.id).unwrap();
+    //     FormField::create(&form.id).unwrap();
+    //     assert_eq!(form.form_fields().len(), 2);
+    // }
+}
