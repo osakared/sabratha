@@ -1,4 +1,3 @@
-// use poem::Error;
 use poem_openapi::{Enum, Object};
 use rusqlite::{Connection, Error, Result, Row, types::{FromSql, ToSql, Assign}};
 use serde::{Deserialize, Serialize};
@@ -19,7 +18,7 @@ pub enum FormFieldType {
     /// Image data that represents a signature
     Signature,
     ImageFile,
-    /// This requires a value supplied in the custom report
+    /// Allows lua code that can reference other fields
     Formula,
 }
 
@@ -29,6 +28,8 @@ pub enum FormFieldType {
 #[derive(Clone, Object, Deserialize, Serialize)]
 pub struct FormFieldData {
     pub label: String,
+    /// analogous to name in html forms, can by used for scripts
+    pub name: String,
     pub help: String,
     pub input_type: FormFieldType,
     pub option_values: Vec<String>,
@@ -120,7 +121,7 @@ impl Model for FormField {
     }
 }
 
-/// Row backing a form
+/// Represents a custom form
 #[derive(Clone, Object)]
 pub struct Form {
     #[oai(read_only)]

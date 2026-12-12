@@ -1,4 +1,4 @@
-use poem_openapi::{OpenApi, payload::Json, param::{Path, Query}, payload::PlainText};
+use poem_openapi::{OpenApi, payload::Json, param::Path};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
