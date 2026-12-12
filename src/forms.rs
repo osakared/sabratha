@@ -18,8 +18,12 @@ pub enum FormFieldType {
     /// Image data that represents a signature
     Signature,
     ImageFile,
-    /// Allows lua code that can reference other fields
-    Formula,
+    /// Allows lua code that can reference other fields, tables, etc.
+    Code,
+    /// Reference to a table
+    TableRef,
+    /// Reference to a file or blob of data that can be printed (pdf, html, image formats)
+    FileRef,
 }
 
 /// More free-form data for `FormField`
